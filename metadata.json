@@ -1,0 +1,6 @@
+{
+  "name": "Agri Cart",
+  "description": "Multi-lingual farmer-to-customer marketplace with secure Firebase authentication, QR payment workflow, translation support, and intuitive farmer/customer/admin dashboards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

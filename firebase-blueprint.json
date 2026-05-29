@@ -1,0 +1,90 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "App users including customers, farmers, and admins",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["customer", "farmer", "admin"] },
+        "profileImage": { "type": "string" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hi", "kn"] },
+        "address": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "preferredLanguage"]
+    },
+    "Farmer": {
+      "title": "Farmer",
+      "description": "Farmer profile details and payment configurations",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "farmerName": { "type": "string" },
+        "farmLocation": { "type": "string" },
+        "upiId": { "type": "string" },
+        "qrCodeImage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "farmerName", "farmLocation", "upiId"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Products listed for sale by farmers",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "images": { "type": "array" },
+        "category": { "type": "string" },
+        "price": { "type": "number" },
+        "stock": { "type": "number" },
+        "farmerId": { "type": "string" },
+        "farmerName": { "type": "string" },
+        "description": { "type": "string" },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "productName", "category", "price", "stock", "farmerId", "approved"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Marketplace purchase order",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "products": { "type": "array" },
+        "totalAmount": { "type": "number" },
+        "orderStatus": { "type": "string", "enum": ["pending", "processing", "completed", "cancelled"] },
+        "paymentMethod": { "type": "string", "enum": ["qr_code", "cod"] },
+        "upiTransactionId": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "farmerId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "customerId", "customerName", "products", "totalAmount", "orderStatus", "paymentMethod", "deliveryAddress"]
+    }
+  },
+  "firestore": {
+    "users": {
+      "schema": "User",
+      "description": "Collection of user security profiles"
+    },
+    "farmers": {
+      "schema": "Farmer",
+      "description": "Collection of farmer specific configurations"
+    },
+    "products": {
+      "schema": "Product",
+      "description": "Collection of products offered in the marketplace"
+    },
+    "orders": {
+      "schema": "Order",
+      "description": "Collection of transactional orders between farmers and customers"
+    }
+  }
+}

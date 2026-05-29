@@ -1,0 +1,207 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Common Primitives
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+    
+    function existing() {
+      return resource.data;
+    }
+
+    function getUserData(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && getUserData(request.auth.uid).role == 'admin';
+    }
+
+    function isFarmer() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && getUserData(request.auth.uid).role == 'farmer';
+    }
+
+    // --- Users Collection ---
+    function isValidUser(data) {
+      return data.uid is string && data.uid.size() <= 128
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.email is string && data.email.size() <= 100
+        && data.role is string && (data.role == 'customer' || data.role == 'farmer' || data.role == 'admin')
+        && data.preferredLanguage is string && (data.preferredLanguage == 'en' || data.preferredLanguage == 'hi' || data.preferredLanguage == 'kn')
+        && (data.profileImage == null || data.profileImage is string)
+        && (data.address == null || data.address is string);
+    }
+
+    match /users/{uid} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn(); // Let users search other users/farmers if needed, but protect admin capabilities
+      
+      allow create: if isSignedIn() 
+        && uid == request.auth.uid 
+        && isValidUser(incoming())
+        && (incoming().role == 'customer' || incoming().role == 'farmer'); // admins cannot be self-registered
+
+      allow update: if isSignedIn()
+        && uid == request.auth.uid
+        && isValidUser(incoming())
+        && (
+          isAdmin() || (
+            incoming().role == existing().role
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'profileImage', 'preferredLanguage', 'address'])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // --- Farmers Collection ---
+    function isValidFarmer(data) {
+      return data.userId is string && data.userId.size() <= 128
+        && data.farmerName is string && data.farmerName.size() > 0 && data.farmerName.size() <= 100
+        && data.farmLocation is string && data.farmLocation.size() <= 200
+        && data.upiId is string && data.upiId.size() <= 100
+        && (data.qrCodeImage == null || data.qrCodeImage is string);
+    }
+
+    match /farmers/{userId} {
+      allow read: if isSignedIn();
+      
+      allow create: if isSignedIn()
+        && userId == request.auth.uid
+        && isValidFarmer(incoming())
+        && isFarmer();
+
+      allow update: if isSignedIn()
+        && userId == request.auth.uid
+        && isValidFarmer(incoming())
+        && isFarmer()
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['farmerName', 'farmLocation', 'upiId', 'qrCodeImage']);
+
+      allow delete: if isAdmin();
+    }
+
+    // --- Products Collection ---
+    function isValidProduct(data) {
+      return data.productId is string && data.productId.size() <= 128
+        && data.productName is string && data.productName.size() > 0 && data.productName.size() <= 100
+        && data.category is string && data.category.size() <= 50
+        && data.price is number && data.price >= 0
+        && data.stock is number && data.stock >= 0
+        && data.farmerId is string && data.farmerId.size() <= 128
+        && data.approved is bool
+        && (data.description == null || data.description is string)
+        && (data.images == null || data.images is list)
+        && (data.farmerName == null || data.farmerName is string);
+    }
+
+    match /products/{productId} {
+      allow read: if isSignedIn();
+      
+      allow create: if isSignedIn()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().farmerId == request.auth.uid
+        && isFarmer()
+        && incoming().approved == false; // Pending approval by default
+
+      allow update: if isSignedIn()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && (
+          isAdmin() || (
+            incoming().farmerId == request.auth.uid
+            && isFarmer()
+            && incoming().farmerId == existing().farmerId
+            && incoming().approved == existing().approved // Farmer cannot self-approve
+            && incoming().diff(existing()).affectedKeys().hasOnly(['productName', 'category', 'price', 'stock', 'description', 'images', 'farmerName'])
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && (isAdmin() || (isFarmer() && existing().farmerId == request.auth.uid));
+    }
+
+    // --- Orders Collection ---
+    function isValidOrder(data) {
+      return data.orderId is string && data.orderId.size() <= 128
+        && data.customerId is string && data.customerId.size() <= 128
+        && data.customerName is string && data.customerName.size() <= 100
+        && data.products is list
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.orderStatus is string && (data.orderStatus == 'pending' || data.orderStatus == 'processing' || data.orderStatus == 'completed' || data.orderStatus == 'cancelled')
+        && data.paymentMethod is string && (data.paymentMethod == 'qr_code' || data.paymentMethod == 'cod')
+        && data.deliveryAddress is string && data.deliveryAddress.size() > 0
+        && (data.upiTransactionId == null || data.upiTransactionId is string)
+        && (data.farmerId == null || data.farmerId is string)
+        && (data.createdAt is string);
+    }
+
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && (
+        resource.data.customerId == request.auth.uid || 
+        resource.data.farmerId == request.auth.uid || 
+        isAdmin()
+      );
+      
+      allow list: if isSignedIn() && (
+        resource.data.customerId == request.auth.uid || 
+        resource.data.farmerId == request.auth.uid || 
+        isAdmin()
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().customerId == request.auth.uid
+        && incoming().orderStatus == 'pending'; // Start at pending
+
+      allow update: if isSignedIn()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && (
+          isAdmin() || (
+            isFarmer()
+            && existing().farmerId == request.auth.uid
+            && incoming().customerId == existing().customerId
+            && incoming().farmerId == existing().farmerId
+            && incoming().products == existing().products
+            && incoming().totalAmount == existing().totalAmount
+            && incoming().paymentMethod == existing().paymentMethod
+            && incoming().deliveryAddress == existing().deliveryAddress
+            && (existing().orderStatus == 'pending' || existing().orderStatus == 'processing')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus'])
+          ) || (
+            incoming().customerId == request.auth.uid
+            && incoming().customerId == existing().customerId
+            && incoming().farmerId == existing().farmerId
+            && incoming().products == existing().products
+            && incoming().totalAmount == existing().totalAmount
+            && incoming().paymentMethod == existing().paymentMethod
+            && incoming().deliveryAddress == existing().deliveryAddress
+            && existing().orderStatus == 'pending'
+            && incoming().orderStatus == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['orderStatus'])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+  }
+}
